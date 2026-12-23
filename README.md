@@ -66,3 +66,7 @@ python3 novel_webui.py --library-root . --host 0.0.0.0 --port 8000
 - 点击“详细”进入本章完整内容
 
 > `--library-root` 下每个小说项目目录应包含 `novel_state.json` 和 `novel_output/chapter_XXXX.md`。
+
+## 许可证
+
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE)
