@@ -67,6 +67,14 @@ python3 novel_webui.py --library-root . --host 0.0.0.0 --port 8000
 
 > `--library-root` 下每个小说项目目录应包含 `novel_state.json` 和 `novel_output/chapter_XXXX.md`。
 
+### Web UI 抓取限制
+
+Web UI 默认拒绝来自 [Anthropic 爬虫列表](https://claude.com/crawling/bots.json)（2026-12-19 快照）及[共享出口](https://platform.claude.com/docs/en/api/ip-addresses)的请求，也会检查 ClaudeBot、Claude-User、Claude-SearchBot 和 Claude-Agent 标识。仅开放 /robots.txt 供读取禁止抓取声明。地址更新时需同步修改 novel_webui.py 中的网段。
+
+每次拒绝返回 403，终端输出 [anthropic-block]。按爬虫 IP、共享出口 IP、仅客户端标识的顺序归类，每次只计一次。计数在重启后清零，可在启动命令后追加 `2>>webui.log` 保存日志（含原有访问日志，请妥善保管）。共享出口可能包含普通用户请求，客户端标识可伪造。
+
+规则仅作用于此服务，不覆盖 GitHub 或本地文件。反向代理后端只看到代理地址，需在代理层同步拦截。此功能不能替代身份验证，个人使用建议指定 `--host 127.0.0.1`。
+
 ## 许可证
 
 [MIT + NO CLAUDE (MITNC-1.0)](LICENSE)

@@ -15,6 +15,9 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import sys
+from collections import Counter
+from ipaddress import ip_address, ip_network
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -129,9 +132,66 @@ small {{ color:#666; }}
     return doc.encode("utf-8")
 
 
+# https://claude.com/crawling/bots.json (2026-12-19)
+_CRAWLER_NETS = tuple(ip_network(cidr) for cidr in (
+    "216.73.216.0/22",
+    "34.162.230.222/32",
+    "34.162.244.71/32",
+    "34.162.191.81/32",
+    "34.162.86.102/32",
+    "136.79.143.251/32",
+    "136.83.20.215/32",
+    "34.162.111.78/32",
+    "34.162.90.102/32",
+    "34.162.27.34/32",
+    "34.152.124.140/32",
+    "34.153.21.190/32",
+    "34.186.252.4/32",
+    "34.162.153.71/32",
+    "153.61.208.192/27",
+))
+# https://platform.claude.com/docs/en/api/ip-addresses (shared egress)
+_EGRESS_NETS = (ip_network("160.79.104.0/21"), ip_network("153.61.208.0/20"))
+_AGENTS = ("ClaudeBot", "Claude-User", "Claude-SearchBot", "Claude-Agent")
+_ROBOTS = "".join(f"User-agent: {name}\nDisallow: /\n\n" for name in _AGENTS).encode()
+
+
+def _block_reason(environ):
+    # Do not trust client-supplied forwarding headers.
+    try:
+        peer = ip_address(environ.get("REMOTE_ADDR", ""))
+    except ValueError:
+        peer = None
+    if peer is not None:
+        peer = getattr(peer, "ipv4_mapped", None) or peer
+        if any(peer in net for net in _CRAWLER_NETS):
+            return "crawler_ip"
+        if any(peer in net for net in _EGRESS_NETS):
+            return "shared_ip"
+    agent = environ.get("HTTP_USER_AGENT", "").lower()
+    if any(name.lower() in agent for name in _AGENTS):
+        return "agent_only"
+    return None
+
+
 def app_factory(library_root: Path):
+    blocked = Counter()
+
     def app(environ, start_response):
         path = urlparse(environ.get("PATH_INFO", "/")).path
+
+        if path == "/robots.txt":
+            start_response("200 OK", [("Content-Type", "text/plain; charset=utf-8")])
+            return [_ROBOTS]
+
+        reason = _block_reason(environ)
+        if reason:
+            blocked[reason] += 1
+            print(f"[anthropic-block] reason={reason} total={sum(blocked.values())} "
+                  f"counts={dict(blocked)}", file=sys.stderr, flush=True)
+            start_response("403 Forbidden", [("Content-Type", "text/plain"),
+                                             ("Cache-Control", "no-store")])
+            return [b"Forbidden"]
 
         if path == "/":
             novels = list_novels(library_root)
